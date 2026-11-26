@@ -267,6 +267,7 @@ var SETUP_PASSCODE = "PurpleStr1ng";
     h += "</div><div class='bar' style='margin-top:18px'><button class='ctl primary' id='save' type='button'>Save for everyone</button>"
       + "<button class='ctl' id='newlesson' type='button'>Start new lesson</button>"
       + "<button class='ctl' id='clear' type='button'>Clear all cell colours</button>"
+      + "<button class='ctl' id='clearall' type='button' style='color:var(--red);border-color:var(--red)'>Clear everything</button>"
       + "<span id='status2' aria-live='polite' style='color:var(--muted);font-size:.9rem'></span></div>";
     $("app").innerHTML = h;
   }
@@ -351,6 +352,13 @@ var SETUP_PASSCODE = "PurpleStr1ng";
       return;
     }
     if(!db) return;
+    if(e.target.id === "clearall"){
+      if(!window.confirm("Clear everything?\n\nThis removes every column heading, every name and every cell colour for everyone. It cannot be undone.\n\nTip: click Download first if you want to keep a copy.")) return;
+      Object.keys(cells).forEach(function(id){ db.doc("cells/"+id).delete(); });
+      draft.heads = {}; draft.names = {};
+      saveConfig("Everything cleared.", renderSetup);
+      return;
+    }
     if(e.target.id === "newlesson"){
       if(!window.confirm("Start a new lesson?\n\n1. A copy of the current tracker is downloaded.\n2. Every cell is cleared for everyone.\n3. The setup shown on this screen, including any pasted names, is saved for everyone.")) return;
       downloadSnapshot();
