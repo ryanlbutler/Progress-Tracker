@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Progress Tracker</title>
+<style>
+:root{
+  box-sizing:border-box;
+  padding-top:env(safe-area-inset-top,0px);
+  padding-bottom:env(safe-area-inset-bottom,0px);
+  --bg:#f5f6f4; --panel:#ffffff; --ink:#1d2421; --muted:#5d6762; --line:#d6dad6;
+  --empty:#eceeea; --green:#2e9e5b; --amber:#f0a30a; --red:#d6422f; --on:#ffffff; --on-amber:#2a1d00; --accent:#1d2421;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    color-scheme:dark;
+    --bg:#141816; --panel:#1d2220; --ink:#eceeea; --muted:#9aa49e; --line:#333a36;
+    --empty:#262c29; --green:#3bb36d; --amber:#f2b134; --red:#e5594a; --accent:#eceeea;
+  }
+}
+:root[data-theme="dark"]{
+  color-scheme:dark;
+  --bg:#141816; --panel:#1d2220; --ink:#eceeea; --muted:#9aa49e; --line:#333a36;
+  --empty:#262c29; --green:#3bb36d; --amber:#f2b134; --red:#e5594a; --accent:#eceeea;
+}
+html{height:100%}
+body{margin:0;min-height:100%;background:var(--bg);color:var(--ink);font:16px/1.45 "Avenir Next","Segoe UI",system-ui,-apple-system,sans-serif}
+main{max-width:920px;margin:0 auto;padding:20px 16px 40px}
+h1{font-size:1.5rem;margin:0 0 4px;letter-spacing:-.01em}
+h2{font-size:1.05rem;margin:22px 0 8px}
+.sub{margin:0 0 14px;color:var(--muted)}
+.nav{display:flex;gap:14px;align-items:center;margin-bottom:14px;flex-wrap:wrap}
+#navlinks{display:flex;gap:8px;flex-wrap:wrap}
+#status{color:var(--muted);font-size:.88rem;min-height:1.3em}
+.bar{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;margin-bottom:12px}
+.bar label{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:.9rem}
+input[type=number],input[type=text],input[type=password]{padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink);font:inherit}
+input[type=number]{width:64px}
+textarea{width:100%;max-width:360px;box-sizing:border-box;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink);font:inherit;resize:vertical}
+button.ctl{padding:7px 14px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink);font:inherit;cursor:pointer}
+button.ctl:hover{border-color:var(--ink)}
+button.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.counts{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}
+.chip{display:flex;align-items:center;gap:8px;padding:6px 12px;background:var(--panel);border:1px solid var(--line);border-radius:999px;font-size:.9rem}
+.dot{width:12px;height:12px;border-radius:50%}
+.scroll{overflow-x:auto;padding-bottom:6px}
+table{border-collapse:separate;border-spacing:4px}
+th{font-weight:500;font-size:.78rem;color:var(--muted);min-width:20px;padding:0 2px}
+td{padding:0}
+.cell{width:44px;height:44px;border:0;border-radius:6px;background:var(--empty);color:var(--on);font:700 1.1rem/1 inherit;cursor:pointer;display:block;transition:background-color .12s}
+.cell:focus-visible,input:focus-visible,button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.cell[data-s="1"]{background:var(--green)}
+.cell[data-s="2"]{background:var(--amber);color:var(--on-amber)}
+.cell[data-s="3"]{background:var(--red)}
+.nametxt{width:140px;height:44px;box-sizing:border-box;padding:0 10px;border:1px solid var(--line);border-radius:6px;background:var(--panel);font-size:.92rem;display:flex;align-items:center;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.headtxt{width:44px;height:150px;box-sizing:border-box;padding:10px 0;border:1px solid var(--line);border-radius:6px;background:var(--panel);font-size:.92rem;writing-mode:vertical-rl;transform:rotate(180deg);overflow:hidden;color:var(--ink);font-weight:400;display:flex;align-items:center;justify-content:flex-start;text-align:start;line-height:1.2}
+.form{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px 14px}
+.form label{display:flex;flex-direction:column;gap:3px;font-size:.82rem;color:var(--muted)}
+.form input{width:100%;box-sizing:border-box}
+@media (prefers-reduced-motion: reduce){.cell{transition:none}}
+</style>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+</head>
+<body>
+<main>
+  <h1>Progress Tracker</h1>
+  <div class="nav"><span id="navlinks"></span><span id="status" aria-live="polite"></span></div>
+  <div id="app"></div>
+</main>
+
+<script type="text/plain" id="snaptpl">
+(function(){
+  var NAMES = ["empty","green","amber","red"];
+  var GLYPH = ["","✓","!","✕"];
+  var node = document.getElementById("snapdata");
+  var D = JSON.parse(node.textContent);
+  var KEY = "progress-snapshot-" + D.taken;
+  function $(id){ return document.getElementById(id); }
+  function colName(i){ return String.fromCharCode(65+i); }
+  function esc(s){ return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/'/g,"&#39;").replace(/"/g,"&quot;"); }
+  try{ var sv = localStorage.getItem(KEY); if(sv) D.cells = JSON.parse(sv); }catch(e){}
+  function persist(){ try{ localStorage.setItem(KEY, JSON.stringify(D.cells)); }catch(e){} }
+
+  function render(){
+    var old = $("app").querySelector(".scroll"), keepLeft = old ? old.scrollLeft : 0;
+    var ae = document.activeElement, keepId = (ae && $("app").contains(ae) && ae.getAttribute) ? ae.getAttribute("data-id") : null;
+    var n = [0,0,0,0], c, r, id, v;
+    for(r=1;r<=D.rows;r++) for(c=0;c<D.cols;c++){ v = D.cells[colName(c)+r] || 0; n[v]++; }
+    var h = "<div class='counts'>"
+      + "<div class='chip'><span class='dot' style='background:var(--green)'></span>Green <b>"+n[1]+"</b></div>"
+      + "<div class='chip'><span class='dot' style='background:var(--amber)'></span>Amber <b>"+n[2]+"</b></div>"
+      + "<div class='chip'><span class='dot' style='background:var(--red)'></span>Red <b>"+n[3]+"</b></div>"
+      + "<div class='chip'><span class='dot' style='background:var(--empty);border:1px solid var(--line)'></span>Empty <b>"+n[0]+"</b></div></div>"
+      + "<div class='scroll'><table><tr><th></th><th scope='col' style='text-align:left;vertical-align:bottom'>Name</th>";
+    for(c=0;c<D.cols;c++) h += "<th><div class='headtxt'>"+esc(D.heads[colName(c)]||"")+"</div></th>";
+    h += "</tr>";
+    for(r=1;r<=D.rows;r++){
+      h += "<tr><th scope='row'>"+r+"</th><td><div class='nametxt'>"+esc(D.names[r]||"")+"</div></td>";
+      for(c=0;c<D.cols;c++){
+        id = colName(c)+r; v = D.cells[id] || 0;
+        h += "<td><button type='button' class='cell' data-id='"+id+"' data-s='"+v+"' aria-label='"+id+", "+NAMES[v]+"'>"+GLYPH[v]+"</button></td>";
+      }
+      h += "</tr>";
+    }
+    h += "</table></div>";
+    $("app").innerHTML = h;
+    var fresh = $("app").querySelector(".scroll"); if(fresh) fresh.scrollLeft = keepLeft;
+    if(keepId){ var f = $("app").querySelector("[data-id='"+keepId+"']"); if(f) f.focus({ preventScroll:true }); }
+  }
+
+  $("app").addEventListener("click", function(e){
+    var b = e.target.closest(".cell"); if(!b) return;
+    var id = b.getAttribute("data-id");
+    var v = ((D.cells[id] || 0) + 1) % 4;
+    if(v === 0) delete D.cells[id]; else D.cells[id] = v;
+    persist(); render();
+  });
+
+  $("dl").addEventListener("click", function(){
+    node.textContent = JSON.stringify(D).replace(/</g,"\\u003c");
+    var html = "<!DOCTYPE html>\n" + document.documentElement.outerHTML;
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([html], { type:"text/html" }));
+    a.download = "progress-tracker-" + D.taken.slice(0,10) + ".html";
+    document.body.appendChild(a); a.click(); a.remove();
+  });
+
+  $("when").textContent = new Date(D.taken).toLocaleString("en-GB");
+  render();
+})();
+</script>
+
+<script>
+/* ============ 1. PASTE YOUR FIREBASE SETTINGS HERE ============ */
+var FIREBASE_CONFIG = {
+  apiKey: "AIzaSyDOeTEsrmgJxQsWLIkFe0_roUcJKQMxqrk",
+  authDomain: "sketchbook-tracker.firebaseapp.com",
+  projectId: "sketchbook-tracker",
+  storageBucket: "sketchbook-tracker.firebasestorage.app",
+  messagingSenderId: "645538166257",
+  appId: "1:645538166257:web:92a64c1386adc043e8c050"
+};
+/* ============ 2. CHOOSE A PASSCODE FOR THE SETUP SCREEN ============ */
+var SETUP_PASSCODE = "PurpleStr1ng";
+/* ================================================================ */
+
+(function(){
+  var NAMES = ["empty","green","amber","red"];
+  var GLYPH = ["","\u2713","!","\u2715"];
+  var cfg = { rows:10, cols:7, heads:{}, names:{} };
+  var cells = {};
+  var db = null, unlocked = false, view = "grid", draft = null;
+
+  function $(id){ return document.getElementById(id); }
+  function colName(i){ return String.fromCharCode(65+i); }
+  function esc(s){ return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/'/g,"&#39;").replace(/"/g,"&quot;"); }
+  function status(m){
+    var s2 = $("status2");
+    if(s2){ $("status").textContent = ""; s2.textContent = m || ""; }
+    else $("status").textContent = m || "";
+  }
+
+  function nav(){
+    $("navlinks").innerHTML = (view === "setup"
+      ? "<button type='button' class='ctl' data-go='grid'>Back to the grid</button>"
+      : "<button type='button' class='ctl' data-go='setup'>Setup</button>")
+      + "<button type='button' class='ctl' data-act='snap'>Download</button>";
+  }
+
+  function renderGrid(){
+    var old = $("app").querySelector(".scroll"), keepLeft = old ? old.scrollLeft : 0;
+    var ae = document.activeElement, keepId = (ae && $("app").contains(ae) && ae.getAttribute) ? ae.getAttribute("data-id") : null;
+    var h = "<div class='counts'>"
+      + "<div class='chip'><span class='dot' style='background:var(--green)'></span>Green <b id='c1'>0</b></div>"
+      + "<div class='chip'><span class='dot' style='background:var(--amber)'></span>Amber <b id='c2'>0</b></div>"
+      + "<div class='chip'><span class='dot' style='background:var(--red)'></span>Red <b id='c3'>0</b></div>"
+      + "<div class='chip'><span class='dot' style='background:var(--empty);border:1px solid var(--line)'></span>Empty <b id='c0'>0</b></div></div>"
+      + "<p class='sub'>Click a cell to turn it green, again for amber, again for red, and once more to clear it. Everyone sees changes as they happen.</p>"
+      + "<div class='scroll'><table id='grid'><tr><th></th><th scope='col' style='text-align:left;vertical-align:bottom'>Name</th>";
+    var c, r;
+    for(c=0;c<cfg.cols;c++) h += "<th><div class='headtxt'>"+esc(cfg.heads[colName(c)]||"")+"</div></th>";
+    h += "</tr>";
+    var n = [0,0,0,0];
+    for(r=1;r<=cfg.rows;r++){
+      h += "<tr><th scope='row'>"+r+"</th><td><div class='nametxt'>"+esc(cfg.names[r]||"")+"</div></td>";
+      for(c=0;c<cfg.cols;c++){
+        var id = colName(c)+r, v = cells[id] || 0;
+        n[v]++;
+        h += "<td><button type='button' class='cell' data-id='"+id+"' data-s='"+v+"' aria-label='"+id+", "+NAMES[v]+"'>"+GLYPH[v]+"</button></td>";
+      }
+      h += "</tr>";
+    }
+    h += "</table></div>";
+    $("app").innerHTML = h;
+    for(var i=0;i<4;i++) $("c"+i).textContent = n[i];
+    var fresh = $("app").querySelector(".scroll"); if(fresh) fresh.scrollLeft = keepLeft;
+    if(keepId){ var f = $("app").querySelector("[data-id='"+keepId+"']"); if(f) f.focus({ preventScroll:true }); }
+  }
+
+  function renderSetup(){
+    if(!unlocked){
+      $("app").innerHTML = "<p class='sub'>Enter the setup passcode to change headings and names.</p>"
+        + "<div class='bar'><label>Passcode <input id='pass' type='password' autocomplete='off'></label>"
+        + "<button class='ctl primary' id='unlock' type='button'>Unlock</button></div>";
+      return;
+    }
+    var h = "<p class='sub'>Changes appear for everyone as soon as you save.</p>"
+      + "<div class='bar'><label>Rows <input id='srows' type='number' min='1' max='60' value='"+draft.rows+"'></label>"
+      + "<label>Columns <input id='scols' type='number' min='1' max='26' value='"+draft.cols+"'></label></div>"
+      + "<h2>Column headings</h2><div class='form'>";
+    var c, r;
+    for(c=0;c<draft.cols;c++){
+      var k = colName(c);
+      h += "<label>Column "+k+"<input type='text' data-kind='head' data-key='"+k+"' maxlength='60' value='"+esc(draft.heads[k]||"")+"'></label>";
+    }
+    h += "</div><h2>Names</h2>"
+      + "<p class='sub'>Paste a column of names from Excel, one per line, then click Fill names. This replaces the names below and sets the number of rows to match.</p>"
+      + "<div class='bar' style='align-items:flex-end'><textarea id='paste' rows='4' placeholder='Paste names here'></textarea><button class='ctl' id='fillnames' type='button'>Fill names</button></div>"
+      + "<div class='form'>";
+    for(r=1;r<=draft.rows;r++){
+      h += "<label>Row "+r+"<input type='text' data-kind='name' data-key='"+r+"' maxlength='60' value='"+esc(draft.names[r]||"")+"'></label>";
+    }
+    h += "</div><div class='bar' style='margin-top:18px'><button class='ctl primary' id='save' type='button'>Save for everyone</button>"
+      + "<button class='ctl' id='newlesson' type='button'>Start new lesson</button>"
+      + "<button class='ctl' id='clear' type='button'>Clear all cell colours</button>"
+      + "<span id='status2' aria-live='polite' style='color:var(--muted);font-size:.9rem'></span></div>";
+    $("app").innerHTML = h;
+  }
+
+  function readPaste(){
+    var box = $("paste"); if(!box) return null;
+    var lines = box.value.split(/\r?\n/).map(function(s){ return s.replace(/\t+/g," ").trim().slice(0,60); }).filter(Boolean);
+    if(!lines.length) return null;
+    var used = lines.slice(0,60);
+    draft.names = {};
+    used.forEach(function(n,i){ draft.names[i+1] = n; });
+    draft.rows = used.length;
+    return { count:used.length, trimmed:lines.length > 60 };
+  }
+
+  function trimDraft(){
+    Object.keys(draft.names).forEach(function(k){ if(parseInt(k,10) > draft.rows) delete draft.names[k]; });
+    Object.keys(draft.heads).forEach(function(k){ if(k.charCodeAt(0)-65 >= draft.cols) delete draft.heads[k]; });
+  }
+
+  function saveConfig(doneMsg, onOk){
+    status("Saving...");
+    var slow = setTimeout(function(){ status("Still trying to save. Check your internet connection. Some college networks block the database."); }, 6000);
+    return db.doc("config/main").set(draft).then(function(){
+      clearTimeout(slow);
+      if(onOk) onOk();
+      status(doneMsg);
+    }, function(err){
+      clearTimeout(slow);
+      status("Could not save (" + ((err && err.code) || "unknown error") + ").");
+    });
+  }
+
+  function downloadSnapshot(){
+    var tpl = $("snaptpl").textContent;
+    var css = document.querySelector("style").textContent;
+    var data = { rows:cfg.rows, cols:cfg.cols, heads:cfg.heads, names:cfg.names, cells:cells, taken:new Date().toISOString() };
+    var json = JSON.stringify(data).replace(/</g,"\\u003c");
+    var html = "<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1, viewport-fit=cover'><title>Progress Tracker snapshot</title><style>" + css + "</style></head><body><main>"
+      + "<h1>Progress Tracker: snapshot</h1>"
+      + "<p class='sub'>Taken <b id='when'></b>. This copy is not connected to the live tracker, so nobody else's clicks appear here. Your changes stay in this browser; use the button to save a file.</p>"
+      + "<div class='bar'><button class='ctl primary' id='dl' type='button'>Download updated copy</button></div>"
+      + "<div id='app'></div></main>"
+      + "<script type='application/json' id='snapdata'>" + json + "<\/script>"
+      + "<script>" + tpl + "<\/script></body></html>";
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([html], { type:"text/html" }));
+    a.download = "progress-tracker-" + data.taken.slice(0,10) + ".html";
+    document.body.appendChild(a); a.click(); a.remove();
+    status("Snapshot downloaded.");
+  }
+
+  function route(go){
+    view = go || (location.hash === "#setup" ? "setup" : "grid");
+    nav();
+    if(view === "setup"){ draft = JSON.parse(JSON.stringify(cfg)); renderSetup(); }
+    else renderGrid();
+  }
+
+  $("app").addEventListener("click", function(e){
+    var b = e.target.closest(".cell");
+    if(b){
+      if(!db) return;
+      var id = b.getAttribute("data-id");
+      var v = ((cells[id] || 0) + 1) % 4;
+      if(v === 0) delete cells[id]; else cells[id] = v;
+      renderGrid();
+      var ref = db.doc("cells/"+id);
+      (v === 0 ? ref.delete() : ref.set({ s:v })).then(function(){ status(""); }, function(){ status("That change could not be saved. Check your connection."); });
+      return;
+    }
+    if(e.target.id === "unlock"){
+      if($("pass").value === SETUP_PASSCODE){ unlocked = true; renderSetup(); }
+      else status("Wrong passcode.");
+      return;
+    }
+    if(e.target.id === "fillnames"){
+      var res = readPaste();
+      if(!res){ status("Paste a list of names first."); return; }
+      renderSetup();
+      status(res.count + " names added. Click Save for everyone to publish them." + (res.trimmed ? " Only the first 60 were used." : ""));
+      return;
+    }
+    if(!db) return;
+    if(e.target.id === "newlesson"){
+      if(!window.confirm("Start a new lesson?\n\n1. A copy of the current tracker is downloaded.\n2. Every cell is cleared for everyone.\n3. The setup shown on this screen, including any pasted names, is saved for everyone.")) return;
+      downloadSnapshot();
+      readPaste();
+      trimDraft();
+      Object.keys(cells).forEach(function(id){ db.doc("cells/"+id).delete(); });
+      saveConfig("New lesson started. A copy of the previous one was downloaded.", renderSetup);
+      return;
+    }
+    if(e.target.id === "save"){
+      trimDraft();
+      saveConfig("Saved. Everyone now sees these names and headings.");
+    }
+    if(e.target.id === "clear" && window.confirm("Clear every cell for everyone?")){
+      Object.keys(cells).forEach(function(id){ db.doc("cells/"+id).delete(); });
+      status("Cleared.");
+    }
+  });
+
+  $("app").addEventListener("input", function(e){
+    var t = e.target;
+    if(t.getAttribute && t.getAttribute("data-kind")){
+      var bucket = t.getAttribute("data-kind") === "head" ? draft.heads : draft.names;
+      var key = t.getAttribute("data-key");
+      if(t.value) bucket[key] = t.value; else delete bucket[key];
+    }
+  });
+  $("app").addEventListener("change", function(e){
+    if(e.target.id === "srows" || e.target.id === "scols"){
+      draft.rows = Math.max(1, Math.min(60, parseInt($("srows").value,10) || 1));
+      draft.cols = Math.max(1, Math.min(26, parseInt($("scols").value,10) || 1));
+      renderSetup();
+    }
+  });
+  $("app").addEventListener("keydown", function(e){
+    if(e.key === "Enter" && e.target.id === "pass") $("unlock").click();
+  });
+
+  window.addEventListener("hashchange", function(){ route(); });
+
+  $("navlinks").addEventListener("click", function(e){
+    var a = e.target.closest("button"); if(!a) return;
+    if(a.getAttribute("data-act") === "snap"){ downloadSnapshot(); return; }
+    var go = a.getAttribute("data-go") === "setup" ? "setup" : "grid";
+    try{ history.replaceState(null, "", go === "setup" ? "#setup" : location.pathname + location.search); }catch(err){}
+    route(go);
+  });
+
+  if(FIREBASE_CONFIG.apiKey === "PASTE_HERE" || typeof firebase === "undefined"){
+    route();
+    status(FIREBASE_CONFIG.apiKey === "PASTE_HERE" ? "Not connected yet: paste your Firebase settings at the top of this file." : "Could not connect. Check your internet connection and refresh the page.");
+    return;
+  }
+  try{
+    firebase.initializeApp(FIREBASE_CONFIG);
+    db = firebase.firestore();
+  }catch(err){
+    route(); status("Could not connect to Firebase. Check the settings at the top of the file."); return;
+  }
+  route();
+  db.doc("config/main").onSnapshot(function(snap){
+    if(snap.exists){
+      var d = snap.data() || {};
+      cfg = {
+        rows:Math.max(1, Math.min(60, parseInt(d.rows,10) || 10)),
+        cols:Math.max(1, Math.min(26, parseInt(d.cols,10) || 7)),
+        heads:(d.heads && typeof d.heads === "object") ? d.heads : {},
+        names:(d.names && typeof d.names === "object") ? d.names : {}
+      };
+    }
+    if(view === "setup" && !unlocked) draft = JSON.parse(JSON.stringify(cfg));
+    if(view !== "setup") renderGrid();
+  }, function(){ status("Could not load the setup. Check your Firestore rules."); });
+  db.collection("cells").onSnapshot(function(qs){
+    var m = {};
+    qs.forEach(function(d){ var s = (d.data()||{}).s; if(s > 0) m[d.id] = s; });
+    cells = m;
+    if(view !== "setup") renderGrid();
+  }, function(){ status("Could not load the grid. Check your Firestore rules."); });
+})();
+</script>
+</body>
+</html>
